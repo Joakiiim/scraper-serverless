@@ -1,0 +1,95 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Scraper Escalable con Arquitectura Fan-Out y DLQ
+
+Globals:
+  Function:
+    MemorySize: 256
+    Timeout: 60
+
+# 1. PARÁMETROS (Deben ir aquí para que SAM los pida al desplegar)
+Parameters:
+  TelegramToken:
+    Type: String
+    NoEcho: true
+  TelegramChatId:
+    Type: String
+
+Resources:
+  # 2. COLAS SQS
+  ScraperDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600 
+
+  ScraperQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 301 
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt ScraperDLQ.Arn
+        maxReceiveCount: 3
+
+  # 3. BASE DE DATOS
+  ProductsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: ScraperProducts
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: url
+          AttributeType: S
+      KeySchema:
+        - AttributeName: url
+          KeyType: HASH
+
+  # 4. LAMBDA PRODUCTORA
+  ProducerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Timeout: 300
+      PackageType: Image
+      Environment:
+        Variables:
+          QUEUE_URL: !Ref ScraperQueue
+          # Añadí estos aquí también por si el productor necesita enviar alertas de error
+          TELEGRAM_TOKEN: !Ref TelegramToken
+          CHAT_ID: !Ref TelegramChatId
+      Policies:
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt ScraperQueue.QueueName
+      Events:
+        HourlyScan:
+          Type: Schedule
+          Properties:
+            Schedule: cron(0 * * * ? *)
+    Metadata:
+      DockerTag: v1
+      DockerContext: .
+      Dockerfile: Dockerfile
+
+  # 5. LAMBDA CONSUMIDORA
+  ConsumerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ProductsTable
+          TELEGRAM_TOKEN: !Ref TelegramToken
+          CHAT_ID: !Ref TelegramChatId
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ProductsTable
+        - SQSPollerPolicy:
+            QueueName: !GetAtt ScraperQueue.QueueName
+      Events:
+        QueueEvent:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt ScraperQueue.Arn
+            BatchSize: 1
+    Metadata:
+      DockerTag: v1
+      DockerContext: .
+      Dockerfile: Dockerfile

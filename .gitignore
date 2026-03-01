@@ -1,0 +1,24 @@
+# --- Datos de salida/pruebas ---
+response.json
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.env
+*.log
+
+# --- AWS SAM / CloudFormation ---
+.aws-sam/
+# ¡IMPORTANTE! Aquí se guardan tus tokens de Telegram tras el sam deploy
+samconfig.toml
+# Archivos de empaquetado
+*.zip
+
+# --- Docker ---
+.docker/
+
+# --- OS específicos ---
+.DS_Store
+Thumbs.db
